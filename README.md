@@ -33,3 +33,31 @@ npm run dev
 
 ## GitHub Pages
 The included workflow builds the Vite `dist` folder. Set repository Settings → Pages → Source to **GitHub Actions**. The Vite base path is `/Enterprise-um-studio/`.
+
+## Grammar proofreading service
+
+The Proofread action has two modes:
+
+1. **Connected grammar service:** when the frontend is built with `VITE_API_BASE_URL` and the backend has `LANGUAGETOOL_API_URL` configured, the backend calls the configured LanguageTool server and returns grammar, spelling and style findings with offsets, paragraph numbers and replacement suggestions.
+2. **Local fallback:** when the backend is not configured or the grammar service is unavailable, the browser runs a limited set of local grammar-pattern checks. The interface reports this clearly; it must not be represented as complete grammar proofreading.
+
+### Configure a private or licensed LanguageTool service
+
+- Deploy the Express API in `server/` to a HTTPS backend host.
+- Run a private/self-hosted LanguageTool HTTP server, or use an approved/licensed LanguageTool API endpoint.
+- Set backend environment variables using `server/.env.example`. In particular, set `LANGUAGETOOL_API_URL` to the private server's `/v2/check` endpoint and `ALLOWED_ORIGIN` to the GitHub Pages origin.
+- In GitHub repository **Settings → Secrets and variables → Actions → Variables**, add `VITE_API_BASE_URL` with the HTTPS base URL of the deployed Express backend (without a trailing slash).
+- Redeploy the GitHub Pages workflow so Vite embeds the backend base URL.
+- Open a manual and run **Proofread**. The result panel must say that the LanguageTool service was used. If it says local pattern checks only, the grammar service is not connected.
+
+The backend limits a single grammar request to 20,000 characters. For longer manuals, run proofreading on smaller sections. Keep API credentials and private service details on the backend only. Do not send confidential banking/customer content to a third-party service unless the bank has approved the processor and data handling.
+
+The public LanguageTool free endpoint is documented for limited, manually initiated use and explicitly asks integrators not to send automated requests. Use a private instance or an approved API plan for application integration.
+
+## Inline images in the editor
+
+- Click at the exact insertion point in the rich-text editor and press **Ctrl+V** to insert a screenshot inline.
+- The **Add image** button inserts the selected image at the last saved editor caret.
+- Images can also be dropped into the editor.
+- Inline image nodes are saved in the section HTML and passed through to DOCX/PDF export.
+- Browser-local storage remains subject to quota limits. This prototype does not yet use shared cloud object storage.
