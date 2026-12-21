@@ -14,3 +14,21 @@
 .finding-actions{display:flex;gap:8px;margin-top:10px}
 .finding-actions button{border:1px solid #dce4ef;background:#f8fafc;border-radius:6px;padding:7px 10px;font-size:10px;color:#385b83;cursor:pointer}
 .quality-disclaimer{margin-top:14px;padding:10px 12px;background:#fff8e9;border-left:3px solid #c58a28;color:#806124;font-size:10px;line-height:1.5}
+
+/* Navigation visibility control */
+.header-left{display:flex;align-items:center;gap:14px;min-width:0}
+.nav-toggle{display:inline-flex;align-items:center;gap:7px;background:#fff;border:1px solid #dfe6ef;border-radius:7px;padding:8px 10px;color:#405a78;font:600 11px 'DM Sans',sans-serif;cursor:pointer;white-space:nowrap}
+.nav-toggle:hover{background:#f2f6fb;border-color:#c8d7e8}
+.nav-hidden .side{display:none}
+.nav-hidden main{width:100%;min-width:0}
+/* Manual deletion controls */
+.manualcard .open-manual{background:#fff;border:1px solid #dce4ef;border-radius:6px;padding:8px 10px;color:#315f9d;cursor:pointer;font-size:10px}
+.manualcard .delete-manual{display:inline-flex;align-items:center;gap:6px;background:#fff;border:1px solid #efd5d5;border-radius:6px;padding:8px 10px;color:#a33c3c;cursor:pointer;font-size:10px}
+.manualcard .delete-manual:hover{background:#fff3f3;border-color:#dfaaaa}
+.delete-dialog{max-width:470px}
+.delete-icon{width:42px;height:42px;display:grid;place-items:center;border-radius:10px;background:#fff0f0;color:#ad4040;margin-bottom:12px}
+.delete-dialog h2{margin:0 0 8px}
+.delete-note{background:#fff8e8;border-left:3px solid #c58a28;padding:10px 12px;border-radius:4px;color:#725a2d!important}
+.danger-button{display:inline-flex;align-items:center;gap:7px;background:#b43b3b!important;border:1px solid #b43b3b!important;color:#fff!important;padding:9px 13px;border-radius:6px;cursor:pointer}
+.danger-button:hover{background:#982e2e!important}
+@media(max-width:680px){.nav-toggle span{display:none}.header-left{gap:7px}.manualcard .delete-manual span{display:none}.manualcard .delete-manual{padding:8px}}
