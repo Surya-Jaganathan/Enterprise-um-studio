@@ -352,9 +352,33 @@ function App(){
  };
  const content=textOfManual(manual||{title:'',product:'',sections:[]},active,body);
  const runQualityCheck=async(mode='proofread')=>{
-  if(!manual)return;setProofBusy(true);setProofMode(mode);
-  const findings=mode==='mstp'?runMstpV4Check(content,manual.sections):runProofreadRules(content);
-  setProofResults(findings);setProofBusy(false);setProofOpen(true);
+  if(!manual)return;
+  setProofBusy(true);setProofMode(mode);setProofNotice('');
+  const latestBody=editorRef.current?.innerText||body;
+  const latestHtml=editorRef.current?.innerHTML||editorHtml;
+  setBody(latestBody);setEditorHtml(latestHtml);
+  const latestText=textOfManual(manual,active,latestBody);
+  if(mode==='mstp'){
+   setProofResults(runMstpV4Check(latestText,manual.sections));
+   setProofNotice('MSTPv4 review uses the enabled editorial rules and review prompts. It does not certify compliance with every rule in the complete style guide.');
+   setProofOpen(true);setProofBusy(false);return;
+  }
+  if(API){
+   try{
+    const response=await fetch(API+'/api/proofread',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:latestText,language:'en-US'})});
+    const result=await response.json();
+    if(!response.ok)throw new Error(result.error||'Grammar service unavailable.');
+    setProofResults(Array.isArray(result.findings)?result.findings:[]);
+    setProofNotice(result.notice|| (result.mode==='languagetool'?'Grammar service check completed.':'Only local rule checks were available.'));
+   }catch(error){
+    setProofResults(runProofreadRules(latestText));
+    setProofNotice('Grammar service unavailable: '+error.message+' Local pattern checks are shown instead.');
+   }
+  }else{
+   setProofResults(runProofreadRules(latestText));
+   setProofNotice('The full grammar engine is not connected. These are local pattern checks only. Configure and deploy the backend with a private or licensed LanguageTool server to detect broader grammar issues.');
+  }
+  setProofOpen(true);setProofBusy(false);
  };
  const runProofread=()=>runQualityCheck('proofread');
  const runMstp=()=>runQualityCheck('mstp');
