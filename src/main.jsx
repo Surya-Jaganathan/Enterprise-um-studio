@@ -1,0 +1,89 @@
+import React,{useEffect,useState} from 'react';
+import mammoth from 'mammoth';
+import{createRoot}from'react-dom/client';
+import{BookOpen,LayoutDashboard,FolderKanban,FileText,Plus,Upload,Image as ImageIcon,ChevronRight,ShieldCheck,Users,Clock3,Sparkles,Save,CheckCircle2,AlertCircle,ArrowLeft,ListChecks,X,Search,FileUp,Settings,Download}from'lucide-react';
+import'./styles.css';
+const KEY='um-studio-phase3';
+const METHODS=[['scratch','Start from scratch','Create a structured manual.'],['manual','Upload existing manual','Register an existing manual as a source.'],['srs','Upload SRS','Use an SRS as a reference.'],['screenshots','Upload screenshots','Add screen captures as references.'],['references','Reference documents','Add BRD, FSD and process documents.'],['instructions','AI-assisted instructions','Describe the content you need.']];
+const uid=()=>crypto.randomUUID();
+const seed=()=>({projects:[{id:'retail',name:'Retail Housing Loan',code:'RTL-HL'},{id:'msme',name:'MSME Loan',code:'MSME'},{id:'agri',name:'Agriculture Loan',code:'AGRI'}],manuals:[]});
+function load(){try{const x=JSON.parse(localStorage.getItem(KEY));if(x?.projects&&x?.manuals)return x}catch{}return seed()}
+function App(){
+ const[data,setData]=useState(load),[page,setPage]=useState('Dashboard'),[projectId,setProjectId]=useState('retail'),[manualId,setManualId]=useState(''),[modal,setModal]=useState(''),[pName,setPName]=useState(''),[pCode,setPCode]=useState(''),[mTitle,setMTitle]=useState(''),[product,setProduct]=useState(''),[method,setMethod]=useState('scratch'),[instructions,setInstructions]=useState(''),[picked,setPicked]=useState([]),[active,setActive]=useState(''),[body,setBody]=useState(''),[toast,setToast]=useState(''),[query,setQuery]=useState(''),[settings,setSettings]=useState(false),[proof,setProof]=useState(false),[creating,setCreating]=useState(false);
+ useEffect(()=>localStorage.setItem(KEY,JSON.stringify(data)),[data]);const say=t=>{setToast(t);setTimeout(()=>setToast(''),2500)};
+ const project=data.projects.find(p=>p.id===projectId)||data.projects[0], manuals=data.manuals.filter(m=>m.projectId===projectId), manual=data.manuals.find(m=>m.id===manualId), section=manual?.sections.find(s=>s.id===active);
+ const updateManual=(id,fn)=>setData(d=>({...d,manuals:d.manuals.map(m=>m.id===id?fn(m):m)}));
+ const createProject=()=>{if(!pName.trim())return;const p={id:uid(),name:pName.trim(),code:pCode.trim()||pName.trim().split(/\s+/).map(x=>x[0]).join('').toUpperCase()};setData(d=>({...d,projects:[p,...d.projects]}));setProjectId(p.id);setPName('');setPCode('');setModal('');setPage('Projects');say('Project created.')};
+ const startManual=()=>{setMTitle('');setProduct(project?.name||'');setMethod('scratch');setPicked([]);setInstructions('');setModal('manual')};
+ const extractDocx = async (file) => {
+  const arrayBuffer = await file.arrayBuffer();
+  const result = await mammoth.convertToHtml({ arrayBuffer });
+  const parsed = new DOMParser().parseFromString(result.value, 'text/html');
+  const sections = [];
+  let current = null;
+  const textOf = (node) => {
+    if (node.tagName === 'TABLE') {
+      return Array.from(node.querySelectorAll('tr')).map(row =>
+        Array.from(row.querySelectorAll('th,td')).map(cell => cell.textContent.trim()).join(' | ')
+      ).filter(Boolean).join('\n');
+    }
+    if (node.tagName === 'UL' || node.tagName === 'OL') {
+      return Array.from(node.querySelectorAll(':scope > li')).map((li, i) => `${node.tagName === 'OL' ? `${i+1}.` : '•'} ${li.textContent.trim()}`).join('\n');
+    }
+    return (node.textContent || '').trim();
+  };
+  Array.from(parsed.body.children).forEach(node => {
+    const tag = node.tagName;
+    const heading = /^H[1-3]$/.test(tag);
+    if (heading) {
+      const title = node.textContent.trim() || 'Untitled section';
+      current = { id: uid(), title, body: '' };
+      sections.push(current);
+    } else {
+      const content = textOf(node);
+      if (!content) return;
+      if (!current) { current = { id: uid(), title: 'Imported content', body: '' }; sections.push(current); }
+      current.body += (current.body ? '\n\n' : '') + content;
+    }
+  });
+  return sections.length ? sections : [{ id: uid(), title: 'Imported content', body: parsed.body.textContent.trim() || 'No readable text was found in this document.' }];
+ };
+ const createManual = async () => {
+  if (!mTitle.trim()) { say('Enter a manual title before creating the workspace.'); return; }
+  if (!projectId) { say('Select a project before creating a manual.'); return; }
+  if (method === 'manual' && !picked.length) { say('Select an existing DOCX manual to import.'); return; }
+  setCreating(true);
+  try {
+   let secs;
+   if (method === 'manual') {
+    const file = picked[0];
+    if (!file.name.toLowerCase().endsWith('.docx')) throw new Error('Phase 4 currently imports DOCX files. PDF import will be added in a later update.');
+    secs = await extractDocx(file);
+   } else {
+    secs = [{id:uid(),title:'Introduction',body:'Describe the purpose and scope of this user manual.'},{id:uid(),title:'Access the application',body:'Describe how an authorised user accesses the application.'}];
+   }
+   const m={id:uid(),projectId,title:mTitle.trim(),product,method,instructions,sections:secs,sources:picked.map(f=>({name:f.name,type:f.type,size:f.size})),settings:{footer:'Confidential – For authorised use only',pageNumbers:true,bankLogo:'',companyLogo:''},updatedAt:Date.now(),status:'Draft'};
+   setData(d=>({...d,manuals:[m,...d.manuals]}));setManualId(m.id);setActive(secs[0].id);setBody(secs[0].body);setModal('');setPage('Editor');say(method==='manual'?'DOCX content imported into the workspace.':'Manual workspace created.');
+  } catch (error) { say(error?.message || 'Unable to import this document.'); }
+  finally { setCreating(false); }
+ };
+ const save=()=>{if(!manual)return;updateManual(manual.id,m=>({...m,updatedAt:Date.now(),sections:m.sections.map(s=>s.id===active?{...s,body}:s)}));say('Changes saved in this browser.')};
+ const choose=s=>{if(section)updateManual(manual.id,m=>({...m,sections:m.sections.map(x=>x.id===active?{...x,body}:x)}));setActive(s.id);setBody(s.body)};
+ const addSection=()=>{const s={id:uid(),title:'New section',body:'Enter section content here.'};updateManual(manual.id,m=>({...m,sections:[...m.sections,s]}));setActive(s.id);setBody(s.body)};
+ const addRefs=list=>{const arr=Array.from(list||[]).map(f=>({name:f.name,type:f.type||'Unknown',size:f.size}));updateManual(manual.id,m=>({...m,sources:[...m.sources,...arr]}));say(`${arr.length} reference file(s) added.`)};
+ const logo=(file,key)=>{if(!file)return;if(file.size>700000){say('Use a logo smaller than 700 KB.');return}const r=new FileReader();r.onload=()=>updateManual(manual.id,m=>({...m,settings:{...m.settings,[key]:r.result}}));r.readAsDataURL(file)};
+ const exportTxt=()=>{const text=[manual.title,manual.product,'',...manual.sections.flatMap(s=>[s.title,s.body,''])].join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/plain'}));a.download='manual-draft.txt';a.click();URL.revokeObjectURL(a.href)};
+ const findings=manual?manual.sections.flatMap(s=>s.body).join('\n'):'';const flags=[];if(/\b(click here|please do the needful|kindly do the needful)\b/i.test(findings))flags.push('Replace vague wording with a clear action.');if(/\b(very|really|basically|actually)\b/i.test(findings))flags.push('Review filler words.');if(!manual?.sources.length)flags.push('No reference sources are linked yet.');
+ const nav=(n,I)=><button className={'nav '+(page===n?'active':'')} onClick={()=>setPage(n)}><I size={18}/>{n}</button>;
+ return <div className="shell"><aside className="side"><div className="brand"><BookOpen/><span><b>UM Studio</b><small>ENTERPRISE WORKSPACE</small></span></div><label>WORKSPACE</label>{nav('Dashboard',LayoutDashboard)}{nav('Projects',FolderKanban)}{nav('Manuals',FileText)}<div className="sidebottom"><div className="secure"><ShieldCheck/> Browser prototype · local data</div><div className="user"><b>SJ</b><span>Workspace owner<small>Administrator · Prototype</small></span></div></div></aside>
+ <main><header><span>Workspace　›　<b>{page==='Editor'?'Manual editor':page}</b></span><span className="userchip">SJ</span></header>
+ {page==='Dashboard'&&<section className="content"><div className="hero"><div><small>DOCUMENTATION WORKSPACE</small><h1>Good morning, Surya</h1><p>Manage user manuals, organise references and prepare documentation.</p></div><button className="primary" onClick={()=>setModal('project')}><Plus/> New project</button></div><div className="stats">{[['Active projects',data.projects.length,FolderKanban],['User manuals',data.manuals.length,FileText],['Pending reviews',0,Clock3],['Reference files',data.manuals.reduce((n,m)=>n+m.sources.length,0),Users]].map(([l,v,I])=><article><span>{l}<I size={17}/></span><b>{v}</b><small>Saved in this browser</small></article>)}</div><h2>Recent projects</h2><div className="cards">{data.projects.slice(0,6).map(p=><article className="project" onClick={()=>{setProjectId(p.id);setPage('Projects')}}><FolderKanban/><h3>{p.name}</h3><small>{p.code} · {data.manuals.filter(m=>m.projectId===p.id).length} manuals</small><p>Open　›</p></article>)}</div><div className="banner"><Sparkles/><span><b>One workspace for every manual</b><small>Start from scratch, upload manuals, SRS, screenshots or reference documents.</small></span><button onClick={()=>setPage('Manuals')}>Create a manual</button></div></section>}
+ {page==='Projects'&&<section className="content"><div className="hero"><div><small>WORKSPACE</small><h1>Projects</h1><p>Organise manuals by banking product, module or initiative.</p></div><button className="primary" onClick={()=>setModal('project')}><Plus/> New project</button></div><div className="toolbarline"><Search/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search projects"/></div><div className="list">{data.projects.filter(p=>p.name.toLowerCase().includes(query.toLowerCase())).map(p=><div onClick={()=>{setProjectId(p.id);setPage('Manuals')}}><FolderKanban/><b>{p.name}</b><small>{p.code} · {data.manuals.filter(m=>m.projectId===p.id).length} manuals</small><ChevronRight/></div>)}</div></section>}
+ {page==='Manuals'&&<section className="content"><div className="hero"><div><small>{project?.code} · PROJECT</small><h1>{project?.name}</h1><p>Manage manuals and source materials for this project.</p></div><button className="primary" onClick={startManual}><Plus/> Create manual</button></div><div className="methods">{METHODS.map(([id,title,desc])=><button onClick={()=>{setMethod(id);setModal('manual')}}><FileText/><b>{title}</b><small>{desc}</small><ChevronRight/></button>)}</div><h2 className="subhead">Project manuals</h2>{manuals.length?<div className="manualcards">{manuals.map(m=><article className="manualcard"><FileText/><div><b>{m.title}</b><small>{m.sections.length} sections · {m.sources.length} references</small></div><span className="status">{m.status}</span><button onClick={()=>{setManualId(m.id);setActive(m.sections[0]?.id||'');setBody(m.sections[0]?.body||'');setPage('Editor')}}>Open editor　›</button></article>)}</div>:<div className="empty"><FileText/><b>No manuals in this project yet</b><small>Choose a creation method above.</small></div>}</section>}
+ {page==='Editor'&&manual&&<section className="editor"><div className="edtop"><button onClick={()=>setPage('Manuals')}><ArrowLeft/> Manuals</button><span><b>{manual.title}</b><small>Draft · Browser-saved workspace</small></span><button onClick={save}><Save/> Save</button><button onClick={()=>setProof(true)}><ListChecks/> Proofread</button><button onClick={exportTxt}><Download/> Export text</button><button onClick={()=>setSettings(!settings)}><Settings/> Settings</button></div><div className="edgrid"><aside className="outline"><b>Document outline</b>{manual.sections.map((s,i)=><button className={active===s.id?'sel':''} onClick={()=>choose(s)}>{i+1}.　{s.title}</button>)}<button onClick={addSection}><Plus/> Add section</button><div className="guide"><ShieldCheck/><b>Writing guide active</b><small>Microsoft Manual of Style, Fourth Edition</small></div><div className="sourcebox"><b>Reference sources ({manual.sources.length})</b><label className="filebutton"><FileUp/> Add files<input type="file" multiple onChange={e=>addRefs(e.target.files)}/></label>{manual.sources.map(s=><small className="sourcename">{s.name}</small>)}</div></aside><div className="paper"><div className="docheader"><div>{manual.settings.bankLogo?<img src={manual.settings.bankLogo}/>:<small>Bank logo</small>}</div><span><b>{manual.title}</b><small>{manual.product}</small></span><div>{manual.settings.companyLogo?<img src={manual.settings.companyLogo}/>:<small>Company logo</small>}</div></div><div className="docbody"><small className="kicker">{project?.name?.toUpperCase()} · USER MANUAL</small><input className="sectiontitle" value={section?.title||''} onChange={e=>updateManual(manual.id,m=>({...m,sections:m.sections.map(s=>s.id===active?{...s,title:e.target.value}:s)}))}/><p className="editorhint">Write clear, task-focused content. Save before switching sections.</p><textarea value={body} onChange={e=>setBody(e.target.value)} placeholder="Write manual content here..."/><footer>{manual.settings.footer}<span>{manual.settings.pageNumbers?'Page 1':''}</span></footer></div></div><aside className="assistant"><b>Writing assistant</b><div><small>STYLE GUIDE</small><b>Microsoft Manual of Style</b><p>Fourth Edition is the selected writing reference.</p><ul><li>Use clear, concise sentences.</li><li>Use task-focused headings.</li><li>Number multi-step procedures.</li><li>Keep UI terminology consistent.</li></ul></div><div><small>PRELIMINARY CHECK</small>{flags.length?flags.map(f=><p className="warn"><AlertCircle/> {f}</p>):<p><CheckCircle2/> No basic phrase flags found.</p>}<button onClick={()=>setProof(true)}>Run style check</button></div></aside></div>{settings&&<div className="settingspanel"><div className="panelhead"><b>Document settings</b><button onClick={()=>setSettings(false)}><X/></button></div><label>Document title<input value={manual.title} onChange={e=>updateManual(manual.id,m=>({...m,title:e.target.value}))}/></label><label>Product / loan name<input value={manual.product} onChange={e=>updateManual(manual.id,m=>({...m,product:e.target.value}))}/></label><label>Bank logo<input type="file" accept="image/*" onChange={e=>logo(e.target.files?.[0],'bankLogo')}/></label><label>Company logo<input type="file" accept="image/*" onChange={e=>logo(e.target.files?.[0],'companyLogo')}/></label><label>Footer statement<input value={manual.settings.footer} onChange={e=>updateManual(manual.id,m=>({...m,settings:{...m.settings,footer:e.target.value}}))}/></label><label className="check"><input type="checkbox" checked={manual.settings.pageNumbers} onChange={e=>updateManual(manual.id,m=>({...m,settings:{...m.settings,pageNumbers:e.target.checked}}))}/> Show page numbers</label></div>}</section>}
+ </main>
+ {modal==='project'&&<div className="overlay"><div className="dialog"><button className="close" onClick={()=>setModal('')}><X/></button><h2>Create project</h2><label>Project name<input value={pName} onChange={e=>setPName(e.target.value)} placeholder="e.g. Gold Loan"/></label><label>Project code<input value={pCode} onChange={e=>setPCode(e.target.value)} placeholder="e.g. GOLD"/></label><div className="actions"><button onClick={()=>setModal('')}>Cancel</button><button className="primary" onClick={createProject}>Create project</button></div></div></div>}
+ {modal==='manual'&&<div className="overlay"><div className="dialog wide"><button className="close" onClick={()=>setModal('')}><X/></button><h2>Create user manual</h2><p>Choose a method and provide document details.</p><div className="methodpick">{METHODS.map(([id,title])=><button className={method===id?'chosen':''} onClick={()=>setMethod(id)}>{title}</button>)}</div><label>Manual title<input value={mTitle} onChange={e=>setMTitle(e.target.value)} placeholder="e.g. Retail Housing Loan – User Manual"/></label><label>Product / loan name<input value={product} onChange={e=>setProduct(e.target.value)}/></label>{!['scratch','instructions'].includes(method)&&<label>{method==='manual'?'Upload existing manual (DOCX)':'Upload source file(s)'}<input type="file" multiple={method!=='manual'} accept={method==='manual'?'.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document':undefined} onChange={e=>setPicked(Array.from(e.target.files||[]))}/><small>{picked.length?picked.map(f=>f.name).join(', '):method==='manual'?'Select a DOCX file. Phase 4 extracts headings, paragraphs, lists and table text.':'Selected files are recorded as source references; automatic extraction for this source type is not enabled yet.'}</small></label>}{method==='instructions'&&<label>Instructions<textarea value={instructions} onChange={e=>setInstructions(e.target.value)} placeholder="Describe the module, screens, workflows and topics."/></label>}<div className="actions"><button onClick={()=>setModal('')}>Cancel</button><button className="primary" onClick={createManual} disabled={creating}>{creating?'Importing…':'Create workspace'}</button></div></div></div>}
+ {proof&&<div className="overlay"><div className="dialog"><button className="close" onClick={()=>setProof(false)}><X/></button><h2>Preliminary style check</h2><p>Microsoft Manual of Style – Fourth Edition</p>{flags.length?flags.map(f=><p className="warn"><AlertCircle/> {f}</p>):<p><CheckCircle2/> No basic phrase flags found.</p>}<small>This is not full grammar, factual or source-coverage validation.</small><div className="actions"><button className="primary" onClick={()=>setProof(false)}>Close</button></div></div></div>}{toast&&<div className="toast">{toast}</div>}</div>
+}
+createRoot(document.getElementById('root')).render(<App/>);
