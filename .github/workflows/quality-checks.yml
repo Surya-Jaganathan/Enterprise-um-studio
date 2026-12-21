@@ -1,0 +1,23 @@
+name: Quality checks and Vite build
+on:
+  push:
+    branches:
+      - fix/proofread-mstp-checks
+  pull_request:
+    branches:
+      - main
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - name: Run proofreading and MSTPv4 regression tests
+        run: npm test
+      - name: Build Vite application
+        run: npm run build
