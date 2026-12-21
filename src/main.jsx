@@ -120,11 +120,12 @@ function htmlToDocxParagraphs(html,fallbackText) {
   if(!runs.length)return;
   const isList=tag==='li';
   const text=(node.textContent||'').trim();
-  const isCallout=/^\[(NOTE|WARNING|ALERT)\]/i.test(text);
+  const hasInlineImages=!!node.querySelector('img');
   if(isList) out.push(new Paragraph({children:runs,bullet:{indent:540},spacing:{after:80}}));
-  else if(isCallout){
+  else if(!hasInlineImages && (/^\[(STEP|NOTE|WARNING|ALERT)\]/i.test(text)||/^[-•]\s+/.test(text))){
    const plain=text;
-   out.push(makeBodyParagraph(plain));
+   const styled=makeBodyParagraph(plain);
+   if(styled)out.push(styled);
   } else out.push(new Paragraph({children:runs,spacing:{after:120,line:276},widowControl:true}));
  });
  return out.length?out:String(fallbackText||'').split(/\r?\n/).map(makeBodyParagraph).filter(Boolean);
@@ -179,8 +180,8 @@ function drawPdfInlineContent(pdf,html,fallbackText,startY) {
 }
 
 const MAX_IMAGE_FILE_SIZE = 15 * 1024 * 1024;
-const MAX_SINGLE_IMAGE_CHARS = 900000;
-const MAX_MANUAL_IMAGE_CHARS = 2700000;
+const MAX_SINGLE_IMAGE_CHARS = 500000;
+const MAX_MANUAL_IMAGE_CHARS = 1500000;
 
 async function imageFileToDataUrl(file) {
   if (!file || !file.type || !file.type.startsWith('image/')) throw new Error('Choose an image file.');
@@ -216,7 +217,7 @@ async function imageFileToDataUrl(file) {
 
 function App(){
  const [data,setData]=useState(load),[page,setPage]=useState('Dashboard'),[projectId,setProjectId]=useState('retail'),[manualId,setManualId]=useState(''),[modal,setModal]=useState(''),[pName,setPName]=useState(''),[pCode,setPCode]=useState(''),[mTitle,setMTitle]=useState(''),[product,setProduct]=useState(''),[picked,setPicked]=useState([]),[createMethod,setCreateMethod]=useState('scratch'),[instructionText,setInstructionText]=useState(''),[active,setActive]=useState(''),[body,setBody]=useState(''),[editorHtml,setEditorHtml]=useState(''),[toast,setToast]=useState(''),[query,setQuery]=useState(''),[proofOpen,setProofOpen]=useState(false),[proofResults,setProofResults]=useState([]),[proofBusy,setProofBusy]=useState(false),[proofMode,setProofMode]=useState('proofread'),[proofNotice,setProofNotice]=useState(''),[navOpen,setNavOpen]=useState(true),[deleteTarget,setDeleteTarget]=useState(null),[onlyOpen,setOnlyOpen]=useState(false),[onlyStatus,setOnlyStatus]=useState('ONLYOFFICE server is not configured.'),[serverHealth,setServerHealth]=useState('Not checked'),[settings,setSettings]=useState(false);
- useEffect(()=>localStorage.setItem(KEY,JSON.stringify(data)),[data]);
+ useEffect(()=>{try{localStorage.setItem(KEY,JSON.stringify(data));}catch(error){console.error('UM Studio local storage limit reached',error);setToast('Browser storage is full. Export this manual and remove large images before continuing.');}},[data]);
  const say=t=>{setToast(t);setTimeout(()=>setToast(''),3500)};
  const project=data.projects.find(p=>p.id===projectId)||data.projects[0],manual=data.manuals.find(m=>m.id===manualId),section=manual?.sections.find(s=>s.id===active);
  const editorRef=useRef(null),savedRangeRef=useRef(null);
