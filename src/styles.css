@@ -75,3 +75,15 @@
 .section-image figcaption button{flex-shrink:0;display:grid;place-items:center;width:25px;height:25px;border:1px solid #efd0d0;border-radius:5px;background:#fff;color:#a13c3c;cursor:pointer}
 .section-image figcaption button:hover{background:#fff0f0}
 @media(max-width:680px){.section-image-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.image-upload-button{font-size:9px;padding:6px 8px}}
+
+/* Rich document editor with inline image nodes */
+.rich-editor{min-height:390px;width:100%;padding:18px 20px;background:#fff;border:1px solid #dfe6ef;border-radius:5px;color:#2a374a;font:14px/1.75 Cambria,Georgia,serif;outline:none;white-space:normal;overflow-wrap:anywhere}
+.rich-editor:focus{border-color:#9db9dc;box-shadow:0 0 0 2px #eaf2fd}
+.rich-editor:empty:before{content:attr(data-placeholder);color:#9aa6b5;pointer-events:none}
+.rich-editor p{margin:0 0 10px;min-height:1em}
+.rich-editor img.inline-editor-image{max-width:100%;max-height:420px;width:auto;height:auto;object-fit:contain;border:1px solid #e0e6ed;border-radius:3px;vertical-align:middle;display:inline-block;margin:2px 5px}
+.rich-editor img.inline-editor-image:focus{outline:2px solid #3c76bd}
+.rich-editor [data-editor-placeholder]{color:#8a98aa}
+.editor-drop-area{background:#fff;border-radius:7px}
+.quality-notice{margin:10px 0 12px;padding:10px 12px;border-left:3px solid #c58a28;border-radius:5px;background:#fff8e9;color:#755d30;font-size:10px;line-height:1.55}
+.quality-notice:empty{display:none}
