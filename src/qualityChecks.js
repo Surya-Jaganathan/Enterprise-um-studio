@@ -31,7 +31,8 @@ export function runProofread(text) {
 
 export function runMstpV4Check(text, sections = []) {
   const findings = [];
-  for (const p of paragraphsOf(text)) {
+  const ps = paragraphsOf(text);
+  for (const p of ps) {
     const t = p.text.trim();
     let m;
     if ((m = t.match(/\b(click here|please do the needful|kindly do the needful)\b/i))) add(findings,"MSTPv4","warning","MSTP-001","Vague or non-descriptive instruction",m[0],"Use a descriptive action, such as “Select Details to view the information.”","Use clear, concise, user-focused wording.",p.paragraph);
