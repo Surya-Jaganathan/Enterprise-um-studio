@@ -1,4 +1,4 @@
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import mammoth from 'mammoth';
 import {Document, Packer, Paragraph, TextRun, ImageRun, HeadingLevel, AlignmentType, Footer, Header, PageNumber, TableOfContents, BorderStyle, ShadingType} from 'docx';
@@ -48,6 +48,129 @@ const creationMethods = [
  {id:'references',title:'Reference documents',description:'Add supporting DOCX documents such as BRD, FSD or process notes.',icon:FolderKanban},
  {id:'instructions',title:'AI-assisted instructions',description:'Start a manual workspace from a written authoring brief.',icon:Sparkles}
 ];
+function escapeHtml(value) {
+ return String(value||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+function plainTextToHtml(value) {
+ const text=String(value||'');
+ if(!text.trim()) return '<p><br></p>';
+ return text.split(/\r?\n/).map(line=>line.trim()?'<p>'+escapeHtml(line)+'</p>':'<p><br></p>').join('');
+}
+function htmlToPlainText(value) {
+ const doc=new DOMParser().parseFromString(String(value||''),'text/html');
+ return (doc.body.innerText||doc.body.textContent||'').replace(/\u00a0/g,' ').trim();
+}
+function dataUrlToBytes(value) {
+ const base64=String(value||'').split(',')[1]||'';
+ return Uint8Array.from(atob(base64),c=>c.charCodeAt(0));
+}
+function imageRunFromElement(node) {
+ const src=node.getAttribute('src')||'';
+ if(!src.startsWith('data:image/')) return null;
+ const width=Number(node.getAttribute('width')||node.dataset.width||420);
+ const height=Number(node.getAttribute('height')||node.dataset.height||280);
+ const targetWidth=Math.min(520,width);
+ const targetHeight=Math.min(680,targetWidth*(height/Math.max(1,width)));
+ return new ImageRun({data:dataUrlToBytes(src),transformation:{width:targetWidth,height:targetHeight}});
+}
+function inlineNodesToDocxRuns(node, options={}) {
+ const runs=[];
+ const walk=(child,style={})=>{
+  if(child.nodeType===Node.TEXT_NODE){
+   if(child.textContent) runs.push(new TextRun({text:child.textContent,bold:style.bold||false,italics:style.italics||false,underline:style.underline?{}:undefined}));
+   return;
+  }
+  if(child.nodeType!==Node.ELEMENT_NODE)return;
+  const tag=child.tagName.toLowerCase();
+  if(tag==='img'){const image=imageRunFromElement(child);if(image)runs.push(image);return;}
+  if(tag==='br'){runs.push(new TextRun({text:'',break:1}));return;}
+  const next={bold:style.bold||['b','strong'].includes(tag),italics:style.italics||['i','em'].includes(tag),underline:style.underline||tag==='u'};
+  Array.from(child.childNodes).forEach(n=>walk(n,next));
+ };
+ Array.from(node.childNodes||[]).forEach(n=>walk(n,options));
+ return runs;
+}
+function htmlToDocxParagraphs(html,fallbackText) {
+ if(!html) return String(fallbackText||'').split(/\r?\n/).map(makeBodyParagraph).filter(Boolean);
+ const doc=new DOMParser().parseFromString(String(html),'text/html');
+ const nodes=Array.from(doc.body.childNodes);
+ const out=[];
+ nodes.forEach(node=>{
+  if(node.nodeType===Node.TEXT_NODE && !node.textContent.trim()) return;
+  if(node.nodeType===Node.TEXT_NODE){
+   const p=makeBodyParagraph(node.textContent);
+   if(p)out.push(p);
+   return;
+  }
+  if(node.nodeType!==Node.ELEMENT_NODE)return;
+  const tag=node.tagName.toLowerCase();
+  if(tag==='img'){
+   const image=imageRunFromElement(node);
+   if(image)out.push(new Paragraph({children:[image],spacing:{before:100,after:100}}));
+   return;
+  }
+  const runs=inlineNodesToDocxRuns(node);
+  if(!runs.length)return;
+  const isList=tag==='li';
+  const text=(node.textContent||'').trim();
+  const isCallout=/^\[(NOTE|WARNING|ALERT)\]/i.test(text);
+  if(isList) out.push(new Paragraph({children:runs,bullet:{indent:540},spacing:{after:80}}));
+  else if(isCallout){
+   const plain=text;
+   out.push(makeBodyParagraph(plain));
+  } else out.push(new Paragraph({children:runs,spacing:{after:120,line:276},widowControl:true}));
+ });
+ return out.length?out:String(fallbackText||'').split(/\r?\n/).map(makeBodyParagraph).filter(Boolean);
+}
+function collectHtmlTokens(node,tokens=[]) {
+ node.childNodes && Array.from(node.childNodes).forEach(child=>{
+  if(child.nodeType===Node.TEXT_NODE){if(child.textContent)tokens.push({type:'text',value:child.textContent});return;}
+  if(child.nodeType!==Node.ELEMENT_NODE)return;
+  const tag=child.tagName.toLowerCase();
+  if(tag==='img'){
+   const src=child.getAttribute('src')||'';
+   if(src.startsWith('data:image/'))tokens.push({type:'image',src,width:Number(child.getAttribute('width')||child.dataset.width||420),height:Number(child.getAttribute('height')||child.dataset.height||280)});
+   return;
+  }
+  if(tag==='br'){tokens.push({type:'break'});return;}
+  collectHtmlTokens(child,tokens);
+  if(['p','div','li','h1','h2','h3','h4'].includes(tag))tokens.push({type:'break'});
+ });
+ return tokens;
+}
+function drawPdfInlineContent(pdf,html,fallbackText,startY) {
+ const doc=new DOMParser().parseFromString(html||plainTextToHtml(fallbackText),'text/html');
+ const tokens=collectHtmlTokens(doc.body,[]);
+ let x=18,y=startY,lineHeight=5.2;
+ const maxX=192;
+ const nextLine=()=>{x=18;y+=lineHeight;if(y>278){pdf.addPage();y=20;}};
+ const ensureLine=()=>{if(y>278){pdf.addPage();y=20;x=18;}};
+ tokens.forEach(token=>{
+  if(token.type==='break'){if(x!==18){nextLine();}else{y+=2;}ensureLine();return;}
+  if(token.type==='image'){
+   const width=Math.min(72,Math.max(24,token.width*0.12));
+   const height=Math.min(54,width*(token.height/Math.max(1,token.width)));
+   if(x+width>maxX)nextLine();
+   if(y+height>278){pdf.addPage();y=20;x=18;}
+   const format=token.src.startsWith('data:image/png')?'PNG':'JPEG';
+   pdf.addImage(token.src,format,x,y,width,height);
+   x+=width+2;lineHeight=Math.max(lineHeight,height);
+   return;
+  }
+  const words=token.value.split(/(\s+)/);
+  words.forEach(word=>{
+   if(!word)return;
+   const width=pdf.getTextWidth(word);
+   if(x+width>maxX && x>18)nextLine();
+   if(word.trim())pdf.text(word,x,y);
+   x+=width;
+  });
+  ensureLine();
+ });
+ if(x!==18) y+=lineHeight;
+ return y+2;
+}
+
 const MAX_IMAGE_FILE_SIZE = 15 * 1024 * 1024;
 const MAX_SINGLE_IMAGE_CHARS = 900000;
 const MAX_MANUAL_IMAGE_CHARS = 2700000;
