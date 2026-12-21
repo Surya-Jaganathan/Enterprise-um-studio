@@ -208,13 +208,15 @@ async function imageFileToDataUrl(file) {
 }
 
 function App(){
- const [data,setData]=useState(load),[page,setPage]=useState('Dashboard'),[projectId,setProjectId]=useState('retail'),[manualId,setManualId]=useState(''),[modal,setModal]=useState(''),[pName,setPName]=useState(''),[pCode,setPCode]=useState(''),[mTitle,setMTitle]=useState(''),[product,setProduct]=useState(''),[picked,setPicked]=useState([]),[createMethod,setCreateMethod]=useState('scratch'),[instructionText,setInstructionText]=useState(''),[active,setActive]=useState(''),[body,setBody]=useState(''),[toast,setToast]=useState(''),[query,setQuery]=useState(''),[proofOpen,setProofOpen]=useState(false),[proofResults,setProofResults]=useState([]),[proofBusy,setProofBusy]=useState(false),[proofMode,setProofMode]=useState('proofread'),[navOpen,setNavOpen]=useState(true),[deleteTarget,setDeleteTarget]=useState(null),[onlyOpen,setOnlyOpen]=useState(false),[onlyStatus,setOnlyStatus]=useState('ONLYOFFICE server is not configured.'),[serverHealth,setServerHealth]=useState('Not checked'),[settings,setSettings]=useState(false);
+ const [data,setData]=useState(load),[page,setPage]=useState('Dashboard'),[projectId,setProjectId]=useState('retail'),[manualId,setManualId]=useState(''),[modal,setModal]=useState(''),[pName,setPName]=useState(''),[pCode,setPCode]=useState(''),[mTitle,setMTitle]=useState(''),[product,setProduct]=useState(''),[picked,setPicked]=useState([]),[createMethod,setCreateMethod]=useState('scratch'),[instructionText,setInstructionText]=useState(''),[active,setActive]=useState(''),[body,setBody]=useState(''),[editorHtml,setEditorHtml]=useState(''),[toast,setToast]=useState(''),[query,setQuery]=useState(''),[proofOpen,setProofOpen]=useState(false),[proofResults,setProofResults]=useState([]),[proofBusy,setProofBusy]=useState(false),[proofMode,setProofMode]=useState('proofread'),[proofNotice,setProofNotice]=useState(''),[navOpen,setNavOpen]=useState(true),[deleteTarget,setDeleteTarget]=useState(null),[onlyOpen,setOnlyOpen]=useState(false),[onlyStatus,setOnlyStatus]=useState('ONLYOFFICE server is not configured.'),[serverHealth,setServerHealth]=useState('Not checked'),[settings,setSettings]=useState(false);
  useEffect(()=>localStorage.setItem(KEY,JSON.stringify(data)),[data]);
  const say=t=>{setToast(t);setTimeout(()=>setToast(''),3500)};
  const project=data.projects.find(p=>p.id===projectId)||data.projects[0],manual=data.manuals.find(m=>m.id===manualId),section=manual?.sections.find(s=>s.id===active);
+ const editorRef=useRef(null),savedRangeRef=useRef(null);
+ useEffect(()=>{if(page==='Editor'&&editorRef.current){const current=data.manuals.find(m=>m.id===manualId)?.sections.find(sec=>sec.id===active);editorRef.current.innerHTML=current?.html||plainTextToHtml(current?.body||body);}},[manualId,active,page]);
  const updateManual=(id,fn)=>setData(d=>({...d,manuals:d.manuals.map(m=>m.id===id?fn(m):m)}));
  const confirmDeleteManual=()=>{if(!deleteTarget)return;const id=deleteTarget.id;setData(d=>({...d,manuals:d.manuals.filter(m=>m.id!==id)}));if(manualId===id){setManualId('');setActive('');setBody('');setPage('Manuals');}setDeleteTarget(null);say('Manual deleted from this browser workspace.');};
- const save=()=>{if(!manual)return;updateManual(manual.id,m=>({...m,updatedAt:Date.now(),sections:m.sections.map(s=>s.id===active?{...s,body}:s)}));say('Changes saved in this browser.');};
+ const save=()=>{if(!manual)return;const html=editorRef.current?.innerHTML||editorHtml;const currentBody=editorRef.current?.innerText||body;setEditorHtml(html);setBody(currentBody);updateManual(manual.id,m=>({...m,updatedAt:Date.now(),sections:m.sections.map(s=>s.id===active?{...s,body:currentBody,html}:s)}));say('Changes saved in this browser.');};
  const createProject=()=>{if(!pName.trim()){say('Enter a project name.');return;}const p={id:uid(),name:pName.trim(),code:pCode.trim()||'NEW'};setData(d=>({...d,projects:[p,...d.projects]}));setProjectId(p.id);setPName('');setPCode('');setModal('');setPage('Projects');say('Project created.');};
  const openCreateManual=(method='scratch')=>{setCreateMethod(method);setMTitle('');setProduct(project?.name||'');setPicked([]);setInstructionText('');setModal('manual');};
  const createManual=async()=>{
@@ -256,44 +258,98 @@ function App(){
     sections=[{id:uid(),title:'Authoring brief',level:1,body:instructionText.trim()}];
    }
    const m={id:uid(),projectId,title:mTitle.trim(),product,method:createMethod,instructions:instructionText,sections,sources,settings:{footer:'Confidential – For authorised use only',pageNumbers:true},status:'Draft',updatedAt:Date.now()};
-   setData(d=>({...d,manuals:[m,...d.manuals]}));setManualId(m.id);setActive(sections[0].id);setBody(sections[0].body);setModal('');setPage('Editor');
+   setData(d=>({...d,manuals:[m,...d.manuals]}));setManualId(m.id);setActive(sections[0].id);setBody(sections[0].body);setEditorHtml(sections[0].html||plainTextToHtml(sections[0].body));setModal('');setPage('Editor');
    const successMessage=createMethod==='instructions'?'Manual workspace created from your authoring brief. AI generation is not connected yet.':createMethod==='screenshots'?'Workspace created; screenshot filenames are registered as references.':createMethod==='srs'?'SRS reference imported into the manual workspace.':'Manual workspace created.';
    say(successMessage);
   }catch(e){say('Import failed: '+e.message);}
  };
- const choose=s=>{if(section)updateManual(manual.id,m=>({...m,sections:m.sections.map(x=>x.id===active?{...x,body}:x)}));setActive(s.id);setBody(s.body);};
- const addImagesToSection=async(fileList)=>{
-  if(!manual||!active)return;
-  const files=Array.from(fileList||[]).filter(f=>f.type.startsWith('image/'));
-  if(!files.length){say('Choose an image or paste an image from the clipboard.');return;}
+ const syncEditorState=(element=editorRef.current)=>{
+  if(!element)return;
+  const html=element.innerHTML,plain=element.innerText||element.textContent||'';
+  setEditorHtml(html);setBody(plain.replace(/\u00a0/g,' '));
+ };
+ const rememberEditorSelection=()=>{
+  const editor=editorRef.current,selection=window.getSelection();
+  if(!editor||!selection||!selection.rangeCount)return;
+  const range=selection.getRangeAt(0);
+  if(editor.contains(range.startContainer))savedRangeRef.current=range.cloneRange();
+ };
+ const insertNodeAtSavedCaret=(node)=>{
+  const editor=editorRef.current;if(!editor)return;
+  editor.focus();
+  let range=savedRangeRef.current;
+  if(!range||!editor.contains(range.startContainer)){
+   range=document.createRange();range.selectNodeContents(editor);range.collapse(false);
+  }
+  range.deleteContents();range.insertNode(node);
+  const spacer=document.createTextNode('\u00a0');
+  node.parentNode.insertBefore(spacer,node.nextSibling);
+  const next=document.createRange();next.setStartAfter(spacer);next.collapse(true);
+  const selection=window.getSelection();selection.removeAllRanges();selection.addRange(next);
+  savedRangeRef.current=next.cloneRange();syncEditorState(editor);
+ };
+ const addImagesToSection=async(fileList,initialRange=null)=>{
+  if(!manual||!active||!editorRef.current)return;
+  const files=Array.from(fileList||[]).filter(file=>file.type.startsWith('image/'));
+  if(!files.length){say('Choose an image file.');return;}
+  if(initialRange)savedRangeRef.current=initialRange;
   try{
-   const additions=[];
+   let inserted=0;
    for(const file of files){
     const processed=await imageFileToDataUrl(file);
-    const usedChars=manual.sections.reduce((sum,sec)=>sum+(sec.images||[]).reduce((n,img)=>n+(img.dataUrl?img.dataUrl.length:0),0),0)+additions.reduce((n,img)=>n+img.dataUrl.length,0);
-    if(usedChars+processed.dataUrl.length>MAX_MANUAL_IMAGE_CHARS){say('The manual image storage limit has been reached. Remove an image or use a smaller screenshot.');break;}
-    additions.push({id:uid(),name:file.name||'Pasted screenshot',dataUrl:processed.dataUrl,width:processed.width,height:processed.height,addedAt:Date.now()});
+    const editor=editorRef.current;
+    const used=manual.sections.reduce((sum,sec)=>{
+     const html=sec.id===active?editor.innerHTML:(sec.html||'');
+     const matches=html.match(/data:image\/[^"]+;base64,[^"]+/g)||[];
+     return sum+matches.reduce((n,value)=>n+value.length,0);
+    },0);
+    if(used+processed.dataUrl.length>MAX_MANUAL_IMAGE_CHARS){say('The manual image storage limit has been reached. Use a smaller screenshot or remove an existing image.');break;}
+    const image=document.createElement('img');
+    image.src=processed.dataUrl;image.alt=file.name||'Pasted screenshot';
+    image.dataset.width=String(processed.width);image.dataset.height=String(processed.height);
+    image.dataset.fileName=file.name||'Pasted screenshot';image.className='inline-editor-image';
+    image.setAttribute('contenteditable','false');
+    image.style.maxWidth='100%';image.style.maxHeight='420px';image.style.width='auto';image.style.height='auto';
+    image.style.display='inline-block';image.style.verticalAlign='middle';image.style.margin='2px 5px';
+    insertNodeAtSavedCaret(image);inserted++;
    }
-   if(!additions.length)return;
-   updateManual(manual.id,m=>({...m,updatedAt:Date.now(),sections:m.sections.map(sec=>sec.id===active?{...sec,images:[...(sec.images||[]),...additions]}:sec)}));
-   say(additions.length===1?'Image added to this section.':'Images added to this section.');
-  }catch(error){say(error.message||'Could not add the image.');}
+   if(inserted)say(inserted===1?'Image inserted at the cursor position.':'Images inserted at the cursor position.');
+  }catch(error){say(error.message||'Could not insert the image.');}
  };
- const removeSectionImage=(imageId)=>{
-  if(!manual)return;
-  updateManual(manual.id,m=>({...m,updatedAt:Date.now(),sections:m.sections.map(sec=>sec.id===active?{...sec,images:(sec.images||[]).filter(img=>img.id!==imageId)}:sec)}));
-  say('Image removed from this section.');
+ const removeSelectedImage=(image)=>{
+  if(!image||!editorRef.current)return;
+  image.remove();syncEditorState(editorRef.current);say('Image removed from the section.');
  };
- const handleEditorPaste=(event)=>{
+ const handleEditorPaste=event=>{
   const items=Array.from(event.clipboardData?.items||[]);
   const images=items.filter(item=>item.type.startsWith('image/')).map(item=>item.getAsFile()).filter(Boolean);
-  if(images.length){event.preventDefault();addImagesToSection(images);}
+  if(images.length){
+   event.preventDefault();
+   const selection=window.getSelection();
+   const range=selection&&selection.rangeCount?selection.getRangeAt(0).cloneRange():null;
+   addImagesToSection(images,range);
+  }
  };
- const handleEditorDrop=(event)=>{
+ const handleEditorDrop=event=>{
   const images=Array.from(event.dataTransfer?.files||[]).filter(file=>file.type.startsWith('image/'));
-  if(images.length){event.preventDefault();addImagesToSection(images);}
+  if(images.length){
+   event.preventDefault();
+   const range=document.caretRangeFromPoint?document.caretRangeFromPoint(event.clientX,event.clientY):null;
+   addImagesToSection(images,range);
+  }
  };
- const addSection=()=>{const s={id:uid(),title:'New section',body:''};updateManual(manual.id,m=>({...m,sections:[...m.sections,s]}));setActive(s.id);setBody('');};
+ const choose=s=>{
+  const currentHtml=editorRef.current?.innerHTML||editorHtml,currentBody=editorRef.current?.innerText||body;
+  if(section)updateManual(manual.id,m=>({...m,sections:m.sections.map(x=>x.id===active?{...x,body:currentBody,html:currentHtml}:x)}));
+  setActive(s.id);setBody(s.body||'');setEditorHtml(s.html||plainTextToHtml(s.body||''));savedRangeRef.current=null;
+ };
+ const addSection=()=>{
+  if(!manual)return;
+  const currentHtml=editorRef.current?.innerHTML||editorHtml,currentBody=editorRef.current?.innerText||body;
+  const next={id:uid(),title:'New section',level:1,body:'',html:'<p><br></p>'};
+  updateManual(manual.id,m=>({...m,sections:[...m.sections.map(sec=>sec.id===active?{...sec,body:currentBody,html:currentHtml}:sec),next]}));
+  setActive(next.id);setBody('');setEditorHtml(next.html);savedRangeRef.current=null;
+ };
  const content=textOfManual(manual||{title:'',product:'',sections:[]},active,body);
  const runQualityCheck=async(mode='proofread')=>{
   if(!manual)return;setProofBusy(true);setProofMode(mode);
