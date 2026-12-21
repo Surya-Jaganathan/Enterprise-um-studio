@@ -44,14 +44,14 @@ export function runMstpV4Check(text, sections = []) {
   }
   sections.forEach((section, index) => {
     const title = String(section.title || "").trim();
-    if (/^[A-Z][a-z]+(?:\\s+[A-Z][a-z]+){1,}$/.test(title) && !/\\b(?:API|UI|URL|PDF|DOCX|SRS|MSME|PSB|CERSAI)\\b/.test(title)) {
+    if (/^[A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,}$/.test(title) && !/\b(?:API|UI|URL|PDF|DOCX|SRS|MSME|PSB|CERSAI)\b/.test(title)) {
       add(findings,"MSTPv4","review","MSTP-011","Heading may use title-style capitalization",title,"Consider sentence-style capitalization, while preserving official product names and UI labels.","The Fourth Edition generally uses sentence-style capitalization for headings. Confirm that the heading is not an exact screen or control name.",index+1,"medium");
     }
   });
   for (const p of ps) {
     const t = p.text.trim();
-    const step = t.match(/^\\s*(?:\\d+[.)]|Step\\s+\\d+)\\s+(.+)$/i);
-    if (step && /^(?:the user|the system|after|when|once|if|before|while)\\b/i.test(step[1])) {
+    const step = t.match(/^\s*(?:\\d+[.)]|Step\s+\\d+)\s+(.+)$/i);
+    if (step && /^(?:the user|the system|after|when|once|if|before|while)\b/i.test(step[1])) {
       add(findings,"MSTPv4","review","MSTP-012","Procedure step may not begin with a direct action",t,"Consider beginning with an imperative verb and moving prerequisite or conditional information into a separate introductory sentence.","Task-oriented procedures are easier to follow when each step states a clear action. This is a review prompt, not an automatic error.",p.paragraph,"medium");
     }
   }
