@@ -1,7 +1,7 @@
 import React, {useEffect, useMemo, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import mammoth from 'mammoth';
-import {Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType, Footer, Header, PageNumber, TableOfContents, BorderStyle, ShadingType} from 'docx';
+import {Document, Packer, Paragraph, TextRun, ImageRun, HeadingLevel, AlignmentType, Footer, Header, PageNumber, TableOfContents, BorderStyle, ShadingType} from 'docx';
 import {jsPDF} from 'jspdf';
 import {BookOpen,LayoutDashboard,FolderKanban,FileText,Plus,Upload,ChevronRight,ShieldCheck,Save,CheckCircle2,AlertCircle,ArrowLeft,ListChecks,X,Search,FileUp,Settings,Download,Sparkles,SpellCheck,Cloud,ExternalLink,RefreshCw,PanelLeftClose,PanelLeftOpen,Trash2,Image as ImageIcon} from 'lucide-react';
 import './styles.css';
@@ -48,6 +48,42 @@ const creationMethods = [
  {id:'references',title:'Reference documents',description:'Add supporting DOCX documents such as BRD, FSD or process notes.',icon:FolderKanban},
  {id:'instructions',title:'AI-assisted instructions',description:'Start a manual workspace from a written authoring brief.',icon:Sparkles}
 ];
+const MAX_IMAGE_FILE_SIZE = 15 * 1024 * 1024;
+const MAX_SINGLE_IMAGE_CHARS = 900000;
+const MAX_MANUAL_IMAGE_CHARS = 2700000;
+
+async function imageFileToDataUrl(file) {
+  if (!file || !file.type || !file.type.startsWith('image/')) throw new Error('Choose an image file.');
+  if (file.size > MAX_IMAGE_FILE_SIZE) throw new Error('Image is larger than 15 MB. Resize it and try again.');
+  const readAsDataUrl = () => new Promise((resolve,reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('Could not read the image.'));
+    reader.readAsDataURL(file);
+  });
+  const original = await readAsDataUrl();
+  if (original.length <= MAX_SINGLE_IMAGE_CHARS) {
+    const dim = await new Promise(resolve => {
+      const image = new Image();
+      image.onload = () => resolve({width:image.naturalWidth,height:image.naturalHeight});
+      image.onerror = () => resolve({width:1200,height:800});
+      image.src = original;
+    });
+    return {dataUrl:original,width:dim.width,height:dim.height};
+  }
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 1800 / Math.max(bitmap.width,bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1,Math.round(bitmap.width*scale));
+  canvas.height = Math.max(1,Math.round(bitmap.height*scale));
+  canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
+  if (bitmap.close) bitmap.close();
+  let dataUrl = canvas.toDataURL('image/jpeg',0.88);
+  if (dataUrl.length > MAX_SINGLE_IMAGE_CHARS) dataUrl = canvas.toDataURL('image/jpeg',0.72);
+  if (dataUrl.length > MAX_SINGLE_IMAGE_CHARS) throw new Error('Image is still too large after optimisation. Crop or resize it and try again.');
+  return {dataUrl,width:canvas.width,height:canvas.height};
+}
+
 function App(){
  const [data,setData]=useState(load),[page,setPage]=useState('Dashboard'),[projectId,setProjectId]=useState('retail'),[manualId,setManualId]=useState(''),[modal,setModal]=useState(''),[pName,setPName]=useState(''),[pCode,setPCode]=useState(''),[mTitle,setMTitle]=useState(''),[product,setProduct]=useState(''),[picked,setPicked]=useState([]),[createMethod,setCreateMethod]=useState('scratch'),[instructionText,setInstructionText]=useState(''),[active,setActive]=useState(''),[body,setBody]=useState(''),[toast,setToast]=useState(''),[query,setQuery]=useState(''),[proofOpen,setProofOpen]=useState(false),[proofResults,setProofResults]=useState([]),[proofBusy,setProofBusy]=useState(false),[proofMode,setProofMode]=useState('proofread'),[navOpen,setNavOpen]=useState(true),[deleteTarget,setDeleteTarget]=useState(null),[onlyOpen,setOnlyOpen]=useState(false),[onlyStatus,setOnlyStatus]=useState('ONLYOFFICE server is not configured.'),[serverHealth,setServerHealth]=useState('Not checked'),[settings,setSettings]=useState(false);
  useEffect(()=>localStorage.setItem(KEY,JSON.stringify(data)),[data]);
@@ -103,6 +139,37 @@ function App(){
   }catch(e){say('Import failed: '+e.message);}
  };
  const choose=s=>{if(section)updateManual(manual.id,m=>({...m,sections:m.sections.map(x=>x.id===active?{...x,body}:x)}));setActive(s.id);setBody(s.body);};
+ const addImagesToSection=async(fileList)=>{
+  if(!manual||!active)return;
+  const files=Array.from(fileList||[]).filter(f=>f.type.startsWith('image/'));
+  if(!files.length){say('Choose an image or paste an image from the clipboard.');return;}
+  try{
+   const additions=[];
+   for(const file of files){
+    const processed=await imageFileToDataUrl(file);
+    const usedChars=manual.sections.reduce((sum,sec)=>sum+(sec.images||[]).reduce((n,img)=>n+(img.dataUrl?img.dataUrl.length:0),0),0)+additions.reduce((n,img)=>n+img.dataUrl.length,0);
+    if(usedChars+processed.dataUrl.length>MAX_MANUAL_IMAGE_CHARS){say('The manual image storage limit has been reached. Remove an image or use a smaller screenshot.');break;}
+    additions.push({id:uid(),name:file.name||'Pasted screenshot',dataUrl:processed.dataUrl,width:processed.width,height:processed.height,addedAt:Date.now()});
+   }
+   if(!additions.length)return;
+   updateManual(manual.id,m=>({...m,updatedAt:Date.now(),sections:m.sections.map(sec=>sec.id===active?{...sec,images:[...(sec.images||[]),...additions]}:sec)}));
+   say(additions.length===1?'Image added to this section.':'Images added to this section.');
+  }catch(error){say(error.message||'Could not add the image.');}
+ };
+ const removeSectionImage=(imageId)=>{
+  if(!manual)return;
+  updateManual(manual.id,m=>({...m,updatedAt:Date.now(),sections:m.sections.map(sec=>sec.id===active?{...sec,images:(sec.images||[]).filter(img=>img.id!==imageId)}:sec)}));
+  say('Image removed from this section.');
+ };
+ const handleEditorPaste=(event)=>{
+  const items=Array.from(event.clipboardData?.items||[]);
+  const images=items.filter(item=>item.type.startsWith('image/')).map(item=>item.getAsFile()).filter(Boolean);
+  if(images.length){event.preventDefault();addImagesToSection(images);}
+ };
+ const handleEditorDrop=(event)=>{
+  const images=Array.from(event.dataTransfer?.files||[]).filter(file=>file.type.startsWith('image/'));
+  if(images.length){event.preventDefault();addImagesToSection(images);}
+ };
  const addSection=()=>{const s={id:uid(),title:'New section',body:''};updateManual(manual.id,m=>({...m,sections:[...m.sections,s]}));setActive(s.id);setBody('');};
  const content=textOfManual(manual||{title:'',product:'',sections:[]},active,body);
  const runQualityCheck=async(mode='proofread')=>{
