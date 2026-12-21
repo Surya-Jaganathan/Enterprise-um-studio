@@ -42,6 +42,19 @@ export function runMstpV4Check(text, sections = []) {
     if ((m = t.match(/\b(?:click|select|choose)\s+(?:the\s+)?([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,3})\b/))) add(findings,"MSTPv4","review","MSTP-007","UI label needs verification",m[0],"Verify that the control name and capitalization match the application.","Automated text review cannot inspect the actual application UI.",p.paragraph,"low");
     if (/^\s*[-•]\s+/.test(t) && !/[.!?]$/.test(t)) add(findings,"MSTPv4","review","MSTP-008","Bullet punctuation consistency",t,"Check punctuation consistency across the list.","Use parallel structure and consistent punctuation.",p.paragraph,"medium");
   }
+  sections.forEach((section, index) => {
+    const title = String(section.title || "").trim();
+    if (/^[A-Z][a-z]+(?:\\s+[A-Z][a-z]+){1,}$/.test(title) && !/\\b(?:API|UI|URL|PDF|DOCX|SRS|MSME|PSB|CERSAI)\\b/.test(title)) {
+      add(findings,"MSTPv4","review","MSTP-011","Heading may use title-style capitalization",title,"Consider sentence-style capitalization, while preserving official product names and UI labels.","The Fourth Edition generally uses sentence-style capitalization for headings. Confirm that the heading is not an exact screen or control name.",index+1,"medium");
+    }
+  });
+  for (const p of ps) {
+    const t = p.text.trim();
+    const step = t.match(/^\\s*(?:\\d+[.)]|Step\\s+\\d+)\\s+(.+)$/i);
+    if (step && /^(?:the user|the system|after|when|once|if|before|while)\\b/i.test(step[1])) {
+      add(findings,"MSTPv4","review","MSTP-012","Procedure step may not begin with a direct action",t,"Consider beginning with an imperative verb and moving prerequisite or conditional information into a separate introductory sentence.","Task-oriented procedures are easier to follow when each step states a clear action. This is a review prompt, not an automatic error.",p.paragraph,"medium");
+    }
+  }
   for (let i=1;i<sections.length;i++) {
     const prev=Number(sections[i-1].level||1), cur=Number(sections[i].level||1);
     if (cur > prev + 1) add(findings,"MSTPv4","warning","MSTP-010","Heading-level sequence skips a level",sections[i].title||"","Review the heading hierarchy and use the next appropriate level.","A heading hierarchy should not normally jump over a level.",i+1);
